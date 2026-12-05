@@ -18,9 +18,9 @@ def assert_workflow(plan):
 
 
 def strong_identity(path):
+    # No st_dev, as in io.fingerprint: it changes at every boot while the file stays the same.
     stat = Path(path).stat()
-    return {"device": stat.st_dev, "inode": stat.st_ino, "size": stat.st_size,
-            "mtime_ns": stat.st_mtime_ns, "ctime_ns": stat.st_ctime_ns}
+    return {"inode": stat.st_ino, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "ctime_ns": stat.st_ctime_ns}
 
 
 def environment():

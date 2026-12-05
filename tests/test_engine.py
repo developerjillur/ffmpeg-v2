@@ -156,3 +156,52 @@ class SystemEngineTests(Workspace):
         self.assertEqual(required_gates({"kind": "system"}), REQUIRED_SYSTEM)
         self.assertEqual(required_gates({}), REQUIRED)
         self.assertIn("workflow_media", REQUIRED_SYSTEM)
+
+
+class RestartIdentityTests(Workspace):
+    """2026-12-05: at the owner's restart macOS gave the data volume a new device number (16777229 -> 16777230) and every
+    stored identity of an unchanged file stopped matching, so the launcher refused its own engine (engine_changed). A
+    stored identity is what survives a restart: inode, size and times, with the content checked by sha256."""
+
+    def shifted(self):
+        original = Path.stat
+
+        class Shifted:
+            def __init__(self, value):
+                self._value = value
+
+            def __getattr__(self, name):
+                value = getattr(self._value, name)
+                return value + 1 if name == "st_dev" else value
+
+        def stat(path, *args, **kwargs):
+            return Shifted(original(path, *args, **kwargs))
+        return patch.object(Path, "stat", stat)
+
+    def test_a_new_device_number_keeps_the_engine(self):
+        prefix = self.root / "prefix"
+        (prefix / "bin").mkdir(parents=True)
+        files = {}
+        for name in ("ffmpeg", "ffprobe"):
+            path = prefix / "bin" / name
+            path.write_text("#!/bin/sh\n")
+            files[str(path)] = {"identity": fingerprint(path), "sha256": sha256_file(path), "load_paths": [str(path)]}
+        value = {"schema_version": 1, "kind": "system", "install_prefix": str(prefix),
+                 "binaries": {name: str(prefix / "bin" / name) for name in ("ffmpeg", "ffprobe")}, "files": files}
+        value["selection_id"] = digest(value)
+        manifest = self.root / "engine.json"
+        write_json(manifest, value)
+        with self.shifted(), patch("ffv2.engine.check_mounts", lambda path: None):
+            self.assertEqual(engine.selection(path=manifest, verify_hashes=True)["selection_id"], value["selection_id"])
+
+    def test_identities_survive_a_new_device_number_but_not_a_new_file(self):
+        from ffv2.bindings import strong_identity
+        path = self.root / "file.bin"
+        path.write_bytes(b"one")
+        before, strong = fingerprint(path), strong_identity(path)
+        with self.shifted():
+            self.assertEqual(fingerprint(path), before)
+            self.assertEqual(strong_identity(path), strong)
+        path.unlink()
+        path.write_bytes(b"two")
+        self.assertNotEqual(fingerprint(path), before)

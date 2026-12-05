@@ -63,9 +63,10 @@ def rename_directory_new(source, destination):
 
 
 def fingerprint(path):
+    # No st_dev: macOS numbers a volume anew at each boot or remount (16777229 -> 16777230 at the restart of
+    # 2026-12-05), so a stored identity that held it refused every unchanged file after a restart.
     stat = path.stat()
-    return {"device": stat.st_dev, "inode": stat.st_ino, "size": stat.st_size,
-            "mtime_ns": stat.st_mtime_ns}
+    return {"inode": stat.st_ino, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
 
 
 def sha256_file(path):

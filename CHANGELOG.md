@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.2 (2026-12-05)
+
+- Stored file identities survive a restart. They held the volume's device number (`st_dev`), which macOS
+  assigns anew at each boot or remount: after the maintainer's restart (16777229 became 16777230) the
+  launchers refused the unchanged, hash-pinned engine with `engine_changed`, and a frozen release's engine
+  record, the capability cache key and a restarted worker's publish check failed the same way.
+  `io.fingerprint` and `bindings.strong_identity` now keep inode, size and times only; the content is still
+  checked by SHA-256 wherever it was. Records written by 0.7.1 or earlier hold the old form, so an engine
+  pinned before the upgrade is verified and activated once more.
+
 ## 0.7.1 (2026-12-05)
 
 The maintainer's local lab installed this code as 0.7.1 (its 0.7.0 was a local-only first cut of the
