@@ -20,7 +20,7 @@ def main():
                  FFV2_HOST_LOCK=str(workspace/'host.lock'),PYTHONDONTWRITEBYTECODE='1')
         command=str(Path(args.command).resolve()) if '/' in args.command else args.command
         version=subprocess.check_output([command,'--version'],env=env,cwd=workspace,text=True,timeout=10).strip()
-        assert version=='0.6.1',version
+        assert version=='0.7.1',version
         messages=[{'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'source-smoke','version':'1'}}},
                   {'jsonrpc':'2.0','method':'notifications/initialized'},
                   {'jsonrpc':'2.0','id':2,'method':'tools/list','params':{}},

@@ -28,3 +28,6 @@
 
 See [historical gap register](GAPS.md), [readiness](READINESS.md),
 [benchmark method](BENCHMARKS.md) and [report archive](REPORTS.md).
+- A `system` engine is the packaged upstream build as installed: it carries no native FATE, JSONL
+  progress or Metal runtime acceptance, and its speed is upstream FFmpeg's. Gains in 0.7.0 come from
+  the workflow (sampling), not from the engine.

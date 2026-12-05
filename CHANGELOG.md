@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.1 (2026-12-05)
+
+The maintainer's local lab installed this code as 0.7.1 (its 0.7.0 was a local-only first cut of the
+system engine), so the public number follows the installed one.
+
+- Add a `system` engine kind: `ffv2 engine activate-system --verification REPORT` pins a packaged
+  FFmpeg build (Homebrew under `/opt/homebrew`) by the content hash of its whole library closure after a
+  completed system-media verification (`scripts/verify_native_media.py --system`). A system release
+  needs three gates (two-runtime unit tests, system media, the MCP pipeline) instead of the native ten;
+  the kind is recorded in the engine selection and the acceptance. A package-manager upgrade changes
+  the hashes and the launchers refuse until the engine is verified and activated again.
+- Contact sheets: accurate per-sample seeks for up to 64 samples within the 8 GiB decoder bound, chosen
+  automatically when samples are at least 5 s apart. Each seek starts 0.5 s early (open-GOP leading
+  pictures) and selects the first frame at or after its target; single-pass selection gained a 0.1 ms
+  tolerance after it skipped frames that sat exactly on a target. Measured on Big Buck Bunny 1080p
+  (634 s, 16 samples), FFmpeg 9.0.2, Apple M4 Max, 5 interleaved pairs under load
+  75 to 129: median 209.39 s single pass vs 11.60 s seek, per-pair ratio
+  0.084 (95% interval 0.035 to 0.114); both sheets decoded to identical pixels at the same file size.
+- Add `scripts/bench_ab.py`: interleaved before/after timing with load and memory labels, a bootstrap
+  interval and the project's quality limits.
+- The per-sample PTS receipt now covers all 64 samples.
+
 ## 0.6.1 — 2026-11-05
 
 First public source release of the existing local workflow toolkit.

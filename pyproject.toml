@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nexa-ffmpeg-v2"
-version = "0.6.1"
+version = "0.7.1"
 description = "Resource-aware local FFmpeg workflows, CLI and MCP"
 readme = "README.md"
 keywords = ["ffmpeg", "mcp", "video-processing", "cli", "macos", "apple-silicon"]

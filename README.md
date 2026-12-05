@@ -122,8 +122,8 @@ also separates experimental optimization measurements from released-profile clai
 The [technical archive](https://developerjillur.github.io/ffmpeg-v2/reports/) retains
 the complete development reports, rejected experiments and known gaps.
 
-Public source version **0.6.1** provides portable setup and the existing workflow
-policy. The quoted native timings are historical measurements, not a fresh public
+Public source version **0.7.1** adds a hash-pinned `system` engine for packaged FFmpeg and exact,
+seek-sampled contact sheets on top of 0.6.1's portable setup and workflow policy. The quoted native timings are historical measurements, not a fresh public
 packaging benchmark. The PGO candidate remains experimental and unpromoted. This
 is a source-only release; native binaries, private media/profiles and runtime
 databases are outside the distribution. Redacted evidence indexes are documentation,
