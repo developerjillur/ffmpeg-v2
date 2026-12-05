@@ -176,7 +176,7 @@ def execute(request, *, snapshot_fn=snapshot, memory_fn=process_memory,
                                 try:
                                     pts = float(match.group(1))
                                     sample_name = re.search(rb"showinfo@ffv2_sample_(\d+)", pts_line)
-                                    if sample_name and int(sample_name.group(1)) < 8:
+                                    if sample_name and int(sample_name.group(1)) < 64:
                                         receipt["decoded_source_pts_by_sample"][sample_name.group(1).decode()] = pts
                                     receipt["decoded_source_pts"] = pts
                                     if len(receipt["decoded_source_pts_samples"]) < 64:

@@ -52,16 +52,22 @@ class VideoPolicyTests(Workspace):
             self.plan(hdr_policy="tone_map", source_peak_nits=1000)
         self.assertEqual(caught.exception.code, "hdr_metadata_required")
 
-    def test_sparse_sampling_is_bounded_and_auto_uses_seeks_only_for_long_intervals(self):
+    def test_sparse_sampling_is_bounded_by_memory_and_auto_uses_seeks_only_for_long_intervals(self):
         self.metadata["duration_seconds"] = 600
         plan = self.plan(operation="contact_sheet", output=str(self.root/"sparse.jpg"), count=8)
         self.assertEqual(plan["expected"]["sampling_method"], "seek")
         self.assertEqual(plan["argv"].count("-i"), 8)
         self.assertIn("xstack=inputs=8", plan["display_command"])
+        sixteen = self.plan(operation="contact_sheet", output=str(self.root/"sixteen.jpg"), count=16)
+        self.assertEqual(sixteen["expected"]["sampling_method"], "seek")
+        self.assertEqual(sixteen["argv"].count("-i"), 16)
+        self.metadata["duration_seconds"] = 60
         dense = self.plan(operation="contact_sheet", output=str(self.root/"dense.jpg"), count=16)
         self.assertEqual(dense["expected"]["sampling_method"], "single_pass")
+        self.metadata["duration_seconds"] = 600
+        self.metadata["video"].update(width=3840, height=2160)
         with self.assertRaises(FFV2Error) as caught:
-            self.plan(operation="contact_sheet", output=str(self.root/"invalid.jpg"), count=9, sampling="seek")
+            self.plan(operation="contact_sheet", output=str(self.root/"invalid.jpg"), count=64, sampling="seek")
         self.assertEqual(caught.exception.code, "seek_sampling_unsupported")
 
     def test_explicit_hardware_decode_requires_hardware_frames_instead_of_unverified_fallback(self):

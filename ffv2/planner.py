@@ -10,6 +10,9 @@ from .io import digest, output_path
 from .media import INPUT_LIMITS, probe, rational
 from .video_policy import video_policy
 
+SEEK_SAMPLES_MAX = 64
+SEEK_AUTO_INTERVAL = 5.0
+
 SPEC_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["operation", "input", "output"],
     "properties": {
@@ -261,11 +264,14 @@ def build_plan(value, settings, caps, *, restricted=False, allow_existing=False)
             if interval < 1 / fps:
                 raise FFV2Error("sample_density_exceeded", "এই range-এ frame count কমান অথবা duration বাড়ান।")
             sampling = request.get("sampling", "auto")
-            seek_allowed = count <= 8 and not before_selection and int(video["width"]) * int(video["height"]) * 60 * count <= 8 * GIB
+            # Accurate per-sample seeks decode only from the keyframe before each target, so a sparse sheet of a
+            # long source costs about count x GOP frames instead of every frame. Each extra input decodes with one
+            # thread; the count is bounded by the conservative decoder memory estimate below (8 GiB).
+            seek_allowed = count <= SEEK_SAMPLES_MAX and not before_selection and int(video["width"]) * int(video["height"]) * 60 * count <= 8 * GIB
             if sampling == "seek" and not seek_allowed:
-                raise FFV2Error("seek_sampling_unsupported", "Seek sampling সর্বোচ্চ 8টি progressive frame-এর জন্য; অন্য ক্ষেত্রে single_pass দিন।")
-            seek_sampling = sampling == "seek" or sampling == "auto" and seek_allowed and interval >= 30
-            if seek_sampling and tuning["decoder_threads"] + count - 1 + tuning["filter_threads"] + 1 > 14:
+                raise FFV2Error("seek_sampling_unsupported", "Seek sampling progressive source-এ ও decoder memory budget-এর মধ্যে; অন্য ক্ষেত্রে single_pass দিন।")
+            seek_sampling = sampling == "seek" or sampling == "auto" and seek_allowed and interval >= SEEK_AUTO_INTERVAL
+            if seek_sampling and tuning["decoder_threads"] + min(count, 8) - 1 + tuning["filter_threads"] + 1 > 14:
                 raise FFV2Error("thread_budget_exceeded", "Sparse decoder/filter/encoder thread budget সর্বোচ্চ 14।")
             filters = (f"select='lt(selected_n,{count})*gte(t,{start + source_start:.12g}+selected_n*{interval:.12g})',"
                        + filters + f",tile={columns}x{rows}:nb_frames={count}")
@@ -279,7 +285,8 @@ def build_plan(value, settings, caps, *, restricted=False, allow_existing=False)
                         argv += [*INPUT_LIMITS, "-threads", "1"]
                         if request.get("decode") == "videotoolbox":
                             argv += ["-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld"]
-                        argv += ["-ss", format(start + index * interval, ".12g"), "-err_detect", "explode", "-i", str(source)]
+                        # -copyts keeps source timestamps, so a target is source_start + offset (the receipt compares PTS - source_start).
+                        argv += ["-ss", format(source_start + start + index * interval, ".12g"), "-err_detect", "explode", "-i", str(source)]
                     download = ",".join(decode_filters) + "," if decode_filters else ""
                     graph.append(f"[{index}:{video['index']}]" + download + f"trim=end_frame=1,scale={width}:{height},setsar=1,"
                                  f"showinfo@ffv2_sample_{index},setpts=PTS-STARTPTS[s{index}]")
@@ -291,7 +298,7 @@ def build_plan(value, settings, caps, *, restricted=False, allow_existing=False)
                 raise FFV2Error("sheet_size_exceeded", "Contact sheet-এর cell size অথবা count কমান।")
             warnings.append("প্রতি target-এর প্রথম উপলব্ধ decoded frame নেওয়া হয়; receipt-এ actual source PTS থাকে।")
             warnings.append("Sparse seek সর্বোচ্চ 8টি bounded decoder ব্যবহার করে; প্রতিটি frame-এর actual PTS যাচাই হবে।" if seek_sampling else
-                            "Single-pass sheet ঘন sampling-এর জন্য; sparse range ও count≤8 হলে auto seek ব্যবহার করতে পারে।")
+                            "Single-pass sheet ঘন sampling-এর জন্য; sample-এর ব্যবধান যথেষ্ট হলে auto seek ব্যবহার করে।")
         filters = ",".join(decode_filters + before_selection + [filters])
         argv += (["-filter_complex", complex_filter, "-map", "[sheet]"] if seek_sampling else
                  ["-map", f"0:{video['index']}", "-vf", filters])
