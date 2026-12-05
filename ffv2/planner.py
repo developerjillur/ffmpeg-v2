@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .config import GIB
 from .errors import FFV2Error
-from .io import digest, output_path
+from .io import digest, output_path, same_identity
 from .media import INPUT_LIMITS, probe, rational
 from .video_policy import video_policy
 
@@ -343,9 +343,10 @@ def build_plan(value, settings, caps, *, restricted=False, allow_existing=False)
     if caps.get("runtime_binding"):
         plan["binary"]["runtime_binding"] = caps["runtime_binding"]
     from .bindings import strong_identity
-    if plan["source"].get("strong_identity", strong_identity(source)) != strong_identity(source):
+    current = strong_identity(source)
+    if not same_identity(plan["source"].get("strong_identity", current), current):
         raise FFV2Error("source_changed", "Planning-এর সময় source বদলেছে।")
-    plan["source"]["strong_identity"] = strong_identity(source)
+    plan["source"]["strong_identity"] = current
     if "checkpoint_seconds" in request:
         from .checkpoints import configure
         configure(plan)

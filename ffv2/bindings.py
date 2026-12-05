@@ -6,7 +6,7 @@ import platform
 from pathlib import Path
 
 from .errors import FFV2Error
-from .io import digest, fingerprint, sha256_file
+from .io import digest, fingerprint, same_identity, sha256_file
 
 def workflow_identity():
     from .config import CODE_ROOT
@@ -46,7 +46,7 @@ def build(settings, binaries):
     for name, record in records.items():
         path = Path(name)
         identity = strong_identity(path)
-        if (fingerprint(path) != record["identity"] or sha256_file(path) != record["sha256"] or
+        if (not same_identity(record["identity"], fingerprint(path)) or sha256_file(path) != record["sha256"] or
                 strong_identity(path) != identity):
             raise FFV2Error("binary_changed", "Dependency inspection-এর সময় file বদলেছে।")
         files[name] = {"identity": identity, "sha256": record["sha256"], "load_paths": record["load_paths"]}
@@ -65,7 +65,7 @@ def assert_current(value):
         for name, record in value["files"].items():
             path = Path(name)
             if (not path.is_absolute() or not path.is_file() or
-                    strong_identity(path) != record["identity"] or not record["load_paths"] or
+                    not same_identity(record["identity"], strong_identity(path)) or not record["load_paths"] or
                     any(Path(alias).resolve(strict=True) != path for alias in record["load_paths"])):
                 raise ValueError("Runtime file changed: " + name)
     except (OSError, KeyError, TypeError, ValueError) as error:
@@ -82,9 +82,9 @@ def assert_sources(plan):
         seen.add(str(path))
         check_mounts(path)
         try:
-            if path.resolve(strict=True) != path or fingerprint(path) != source["fingerprint"]:
+            if path.resolve(strict=True) != path or not same_identity(source["fingerprint"], fingerprint(path)):
                 raise ValueError("Source path/identity changed")
-            if source.get("strong_identity") and strong_identity(path) != source["strong_identity"]:
+            if source.get("strong_identity") and not same_identity(source["strong_identity"], strong_identity(path)):
                 raise ValueError("Source ctime changed")
             if source.get("sha256") and sha256_file(path) != source["sha256"]:
                 raise ValueError("Asset content changed")

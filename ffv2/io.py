@@ -69,6 +69,12 @@ def fingerprint(path):
     return {"inode": stat.st_ino, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns}
 
 
+def same_identity(stored, current):
+    # A record written by 0.7.1 or earlier also holds "device"; it is left out of the comparison, so an engine pinned
+    # before 0.7.2 still matches after the upgrade instead of refusing the verification that would re-pin it.
+    return isinstance(stored, dict) and {k: v for k, v in stored.items() if k != "device"} == current
+
+
 def sha256_file(path):
     value = hashlib.sha256()
     with Path(path).open("rb") as source:

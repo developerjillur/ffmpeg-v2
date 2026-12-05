@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .config import PROJECT, WORK, check_mounts, within
 from .errors import FFV2Error
-from .io import capture, digest, fingerprint, sha256_file, write_json
+from .io import capture, digest, fingerprint, same_identity, sha256_file, write_json
 
 ACTIVE = PROJECT / ".runtime/active-engine.json"
 PHASE2_REQUIRED = ("metal_nv12", "metal_p010le", "deinterlace", "tone_map_smpte2084", "tone_map_arib-std-b67",
@@ -71,7 +71,7 @@ def selection(*, verify_hashes=False, path=None):
     for name, record in value["files"].items():
         path = Path(name)
         moved = any(Path(alias).resolve() != path for alias in record.get("load_paths", [name]))
-        if moved or not path.is_file() or fingerprint(path) != record["identity"] or (verify_hashes and sha256_file(path) != record["sha256"]):
+        if moved or not path.is_file() or not same_identity(record["identity"], fingerprint(path)) or (verify_hashes and sha256_file(path) != record["sha256"]):
             raise FFV2Error("engine_changed", "Selected binary/library বদলেছে; পুনরায় verify ও activate করুন।",
                             details={"path": name})
     return value

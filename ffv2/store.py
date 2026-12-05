@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from functools import wraps
 
 from .errors import FFV2Error
-from .io import canonical, digest, fingerprint, sha256_file, write_json
+from .io import canonical, digest, fingerprint, same_identity, sha256_file, write_json
 
 ACTIVE = ("queued", "waiting_resources", "running", "validating")
 
@@ -211,7 +211,7 @@ class Store:
                             receipt['output'] == str(output) and receipt['status'] == 'completed' and
                             receipt['validation']['full_decode']['status'] == 'completed' and
                             not output.is_symlink() and output.is_file() and os.path.samefile(output, stage) and
-                            fingerprint(output) == receipt['publish_identity'] and sha256_file(output) == receipt['output_sha256']):
+                            same_identity(receipt['publish_identity'], fingerprint(output)) and sha256_file(output) == receipt['output_sha256']):
                             receipt['reconciled_publish'] = True
                             write_json(directory / 'receipt.json', receipt)
                             db.execute("UPDATE jobs SET status='completed',error=NULL,receipt=?,updated=? WHERE id=?", (canonical(receipt), time.time(), row['id']))

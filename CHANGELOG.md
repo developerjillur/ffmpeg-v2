@@ -7,8 +7,11 @@
   launchers refused the unchanged, hash-pinned engine with `engine_changed`, and a frozen release's engine
   record, the capability cache key and a restarted worker's publish check failed the same way.
   `io.fingerprint` and `bindings.strong_identity` now keep inode, size and times only; the content is still
-  checked by SHA-256 wherever it was. Records written by 0.7.1 or earlier hold the old form, so an engine
-  pinned before the upgrade is verified and activated once more.
+  checked by SHA-256 wherever it was.
+- Records written by 0.7.1 or earlier keep working. Their identities still hold the device number;
+  `io.same_identity` leaves it out wherever a stored identity is compared (engine selection, runtime
+  bindings, plan sources, publish reconciliation, checkpoints), so an engine pinned before the upgrade still
+  matches and the verification that re-pins it can run. Any other difference is still refused.
 
 ## 0.7.1 (2026-12-05)
 

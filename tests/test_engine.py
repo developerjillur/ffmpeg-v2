@@ -8,7 +8,7 @@ from unittest.mock import patch
 from ffv2 import engine
 from ffv2.config import Settings
 from ffv2.errors import FFV2Error
-from ffv2.io import digest, fingerprint, sha256_file, write_json
+from ffv2.io import digest, fingerprint, same_identity, sha256_file, write_json
 from test_safety import Workspace
 
 
@@ -178,21 +178,54 @@ class RestartIdentityTests(Workspace):
             return Shifted(original(path, *args, **kwargs))
         return patch.object(Path, "stat", stat)
 
-    def test_a_new_device_number_keeps_the_engine(self):
+    def pinned(self, extra=None):
         prefix = self.root / "prefix"
-        (prefix / "bin").mkdir(parents=True)
+        (prefix / "bin").mkdir(parents=True, exist_ok=True)
         files = {}
         for name in ("ffmpeg", "ffprobe"):
             path = prefix / "bin" / name
             path.write_text("#!/bin/sh\n")
-            files[str(path)] = {"identity": fingerprint(path), "sha256": sha256_file(path), "load_paths": [str(path)]}
+            files[str(path)] = {"identity": {**fingerprint(path), **(extra or {})}, "sha256": sha256_file(path),
+                                "load_paths": [str(path)]}
         value = {"schema_version": 1, "kind": "system", "install_prefix": str(prefix),
                  "binaries": {name: str(prefix / "bin" / name) for name in ("ffmpeg", "ffprobe")}, "files": files}
         value["selection_id"] = digest(value)
         manifest = self.root / "engine.json"
         write_json(manifest, value)
+        return manifest, value
+
+    def test_a_new_device_number_keeps_the_engine(self):
+        manifest, value = self.pinned()
         with self.shifted(), patch("ffv2.engine.check_mounts", lambda path: None):
             self.assertEqual(engine.selection(path=manifest, verify_hashes=True)["selection_id"], value["selection_id"])
+
+    def test_an_engine_pinned_before_0_7_2_still_matches_after_the_upgrade(self):
+        # The owner's engine was pinned by 0.7.1, whose identities hold "device": with 0.7.2's fingerprint the
+        # verification that would re-pin it refused itself (supervisor engine_changed, 2026-12-06 01:00).
+        manifest, value = self.pinned({"device": 16777229})
+        with self.shifted(), patch("ffv2.engine.check_mounts", lambda path: None):
+            self.assertEqual(engine.selection(path=manifest, verify_hashes=True)["selection_id"], value["selection_id"])
+        Path(value["binaries"]["ffmpeg"]).write_text("#!/bin/sh\nexit 1\n")
+        with patch("ffv2.engine.check_mounts", lambda path: None), self.assertRaises(FFV2Error) as caught:
+            engine.selection(path=manifest)
+        self.assertEqual(caught.exception.code, "engine_changed")
+
+    def test_a_legacy_device_is_ignored_and_nothing_else(self):
+        current = {"inode": 7, "size": 3, "mtime_ns": 11}
+        self.assertTrue(same_identity({**current, "device": 16777229}, current))
+        self.assertTrue(same_identity(dict(current), current))
+        self.assertFalse(same_identity({**current, "size": 4, "device": 16777229}, current))
+        self.assertFalse(same_identity({**current, "ctime_ns": 5}, current))
+        self.assertFalse(same_identity(None, current))
+
+    def test_a_plan_source_recorded_before_0_7_2_still_matches(self):
+        from ffv2.bindings import assert_sources, strong_identity
+        path = self.root / "source.mov"
+        path.write_bytes(b"media")
+        source = {"path": str(path), "fingerprint": {**fingerprint(path), "device": 16777229},
+                  "strong_identity": {**strong_identity(path), "device": 16777229}}
+        with self.shifted(), patch("ffv2.config.check_mounts", lambda path: None):
+            assert_sources({"source": source})
 
     def test_identities_survive_a_new_device_number_but_not_a_new_file(self):
         from ffv2.bindings import strong_identity

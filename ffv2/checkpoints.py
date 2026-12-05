@@ -9,7 +9,7 @@ import uuid
 
 from .bindings import assert_sources
 from .errors import FFV2Error
-from .io import fingerprint, sha256_file, write_json
+from .io import fingerprint, same_identity, sha256_file, write_json
 from .media import INPUT_LIMITS, probe_path, rational
 
 REVISION = 1
@@ -77,7 +77,7 @@ def execute(plan, job, directory, settings, baseline, lock_fd, store, *, session
         path = Path(record['path'])
         if path.parent != root or path.is_symlink():
             raise FFV2Error('checkpoint_path_changed', 'Saved segment path private checkpoint directory-এর বাইরে।')
-        return path.is_file() and fingerprint(path) == record['identity'] and sha256_file(path) == record['sha256']
+        return path.is_file() and same_identity(record['identity'], fingerprint(path)) and sha256_file(path) == record['sha256']
     def publish(path, name, metadata, validation):
         checksum = hash_guarded(path, settings, baseline, store, job['id'])
         destination = root / (name + '-' + uuid.uuid4().hex[:12] + path.suffix)
