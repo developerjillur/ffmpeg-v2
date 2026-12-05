@@ -21,6 +21,10 @@ from .checkpoints import sync_directory
 ROOT = PROJECT / '.runtime/releases'
 ACTIVE = PROJECT / '.runtime/active-release.json'
 REQUIRED = ('unit_tests', 'native_media', 'extended_media', 'performance', 'phase5', 'checkpoint', 'soak', 'formats', 'external_fate', 'consumer')
+REQUIRED_SYSTEM = ('unit_tests', 'system_media', 'workflow_media')
+
+def required_gates(selected):
+    return REQUIRED_SYSTEM if (selected or {}).get('kind') == 'system' else REQUIRED
 
 @contextmanager
 def lifecycle_lock(settings, *, exclusive=False):
@@ -119,9 +123,9 @@ def install(acceptance_path, settings, *, source=None):
     version = version_match.group(1)
     if (acceptance.get('status')!='completed' or acceptance.get('package_files')!=files or
         acceptance.get('engine_selection_id')!=selected['selection_id'] or
-        any(acceptance.get('gates',{}).get(name,{}).get('status')!='pass' for name in REQUIRED)):
+        any(acceptance.get('gates',{}).get(name,{}).get('status')!='pass' for name in required_gates(selected))):
         raise FFV2Error('release_unverified','একই code/engine-এর completed pre-install acceptance প্রয়োজন।')
-    for gate in REQUIRED:
+    for gate in required_gates(selected):
         record = acceptance['gates'][gate]
         evidence = Path(record['path'])
         if sha256_file(evidence)!=record['sha256']:

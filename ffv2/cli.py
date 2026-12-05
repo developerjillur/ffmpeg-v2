@@ -69,7 +69,7 @@ def parser():
     sub.add_argument('--source')
     sub.add_argument('--manifest')
     sub = commands.add_parser("engine", help="Verified native build নির্বাচন, inspection অথবা reversible deactivation")
-    sub.add_argument("action", choices=("status", "activate", "deactivate"))
+    sub.add_argument("action", choices=("status", "activate", "activate-system", "deactivate"))
     sub.add_argument("--manifest")
     sub.add_argument("--verification")
     sub = commands.add_parser("upstream", help="Locked source fork ও isolated native candidate build")
@@ -119,6 +119,10 @@ def main(argv=None):
                 if not args.manifest or not args.verification:
                     raise FFV2Error("engine_arguments_required", "--manifest ও --verification প্রয়োজন।")
                 result = engine.activate(args.manifest, args.verification)
+            elif args.action == "activate-system":
+                if not args.verification:
+                    raise FFV2Error("engine_arguments_required", "--verification প্রয়োজন।")
+                result = engine.activate_system(args.verification)
             else:
                 result = engine.status() if args.action == "status" else engine.deactivate()
         elif args.command == "doctor":

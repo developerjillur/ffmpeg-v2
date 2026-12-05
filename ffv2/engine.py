@@ -158,6 +158,64 @@ def activate(manifest_path, verification_path):
             "binaries": binaries, "verified_files": len(files), "previous_selection": str(previous) if previous else None}
 
 
+SYSTEM_PREFIX = Path("/opt/homebrew")
+SYSTEM_EXPECTED = ("fixture", "audio", "software", "videotoolbox", "frame", "contact_sheet", "remux",
+                   "audio_signal", "remux_packets", "native_progress_kv", "mcp_native")
+
+
+def activate_system(verification_path, prefix=SYSTEM_PREFIX):
+    """Pin a packaged (Homebrew) FFmpeg build by content hash after a completed system-media verification.
+
+    The engine keeps the honest kind label "system": it is the upstream build as packaged, not a native
+    candidate, and carries none of the native-only acceptance (FATE, JSONL progress, Metal runtime).
+    """
+    prefix = Path(prefix)
+    verification_path = Path(verification_path).resolve(strict=True)
+    verification = read_json(verification_path)
+    expected = SYSTEM_EXPECTED + (("ffplay",) if (prefix / "bin/ffplay").is_file() else ())
+    binaries = {name: str(prefix / "bin" / name) for name in ("ffmpeg", "ffprobe", "ffplay") if (prefix / "bin" / name).is_file()}
+    if not {"ffmpeg", "ffprobe"} <= set(binaries):
+        raise FFV2Error("engine_candidate_invalid", "System prefix-এ ffmpeg ও ffprobe প্রয়োজন।", details={"prefix": str(prefix)})
+    code, out, err = capture([binaries["ffmpeg"], "-hide_banner", "-version"])
+    version = out.split("version ", 1)[1].split()[0] if code == 0 and "version " in out else None
+    if (verification.get("status") != "completed" or verification.get("engine_kind") != "system" or
+            verification.get("install_prefix") != str(prefix) or verification.get("binary_version") != version or
+            any(verification.get("tests", {}).get(name, {}).get("status") != "pass" for name in expected)):
+        raise FFV2Error("engine_media_unverified", "একই system build-এর completed system-media verification প্রয়োজন।",
+                        details={"binary_version": version})
+    files = library_closure(binaries.values())
+    if verification.get("verified_files") != files:
+        raise FFV2Error("engine_library_unverified", "Verification-এর পর binary/library set বদলেছে।")
+    value = {"schema_version": 1, "kind": "system", "activated_at": time.time(), "install_prefix": str(prefix),
+             "manifest": str(verification_path), "manifest_sha256": sha256_file(verification_path),
+             "verification": str(verification_path), "verification_sha256": sha256_file(verification_path),
+             "source": {"kind": "system", "binary_version": version, "version_output": out.splitlines()[0][:300]},
+             "profile": "system", "binaries": binaries, "files": files,
+             "scope": "Packaged upstream build pinned by content hash; local system-media acceptance only, no native FATE."}
+    value["selection_id"] = digest(value)
+    return _write_selection(value)
+
+
+def _write_selection(value):
+    ACTIVE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    previous = None
+    from .config import Settings
+    from .worker import host_lock
+    from .releases import quiescent, lifecycle_lock
+    from .checkpoints import sync_directory
+    settings = Settings.load(use_active=False)
+    with host_lock(settings), lifecycle_lock(settings, exclusive=True):
+        quiescent(settings)
+        if ACTIVE.exists():
+            previous = ACTIVE.with_name("active-engine-" + uuid.uuid4().hex + ".previous.json")
+            os.link(ACTIVE, previous, follow_symlinks=False)
+        write_json(ACTIVE, value)
+        sync_directory(ACTIVE.parent)
+    return {"status": "activated", "kind": value.get("kind", "native"), "selection": str(ACTIVE),
+            "selection_id": value["selection_id"], "binaries": value["binaries"], "verified_files": len(value["files"]),
+            "previous_selection": str(previous) if previous else None}
+
+
 def status():
     selected = selection(verify_hashes=True)
     return {"status": "active" if selected else "system_default", "selection": selected}

@@ -38,6 +38,7 @@ def checked(argv):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--prefix", required=True)
+    parser.add_argument("--system", action="store_true", help="Packaged upstream build (e.g. /opt/homebrew): native-only checks are skipped, kind is recorded")
     args = parser.parse_args()
     prefix = Path(args.prefix).resolve()
     directory = Settings.load(use_active=False).ensure_state() / "verification" / ("native-media-" + time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + "-" + uuid.uuid4().hex[:8])
@@ -46,7 +47,8 @@ def main():
     store = Store(settings)
     caps = capabilities(settings)
     report = {"schema_version": 1, "directory": str(directory), "install_prefix": str(prefix), "binary_version": caps["ffmpeg_version"],
-              "native_jsonl_progress": caps["native_jsonl_progress"], "tests": {}, "status": "running"}
+              "native_jsonl_progress": caps["native_jsonl_progress"], "tests": {}, "status": "running",
+              "engine_kind": "system" if args.system else "native"}
     programs = [prefix / "bin" / name for name in ("ffmpeg", "ffprobe", "ffplay") if (prefix / "bin" / name).is_file()]
     report["verified_files"] = library_closure(programs)
     write_json(directory / "report.json", report)
@@ -62,7 +64,8 @@ def main():
     base = snapshot(directory)
     try:
         with host_lock(settings) as lock_fd:
-            command = [ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-n", "-nostats", "-progress_format", "jsonl", "-progress", "pipe:1",
+            progress = ["-progress", "pipe:1"] if args.system else ["-progress_format", "jsonl", "-progress", "pipe:1"]
+            command = [ffmpeg, "-nostdin", "-hide_banner", "-v", "error", "-n", "-nostats", *progress,
                        "-filter_threads", "1", "-filter_complex_threads", "1", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=30:duration=4",
                        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=4", "-map", "0:v:0", "-map", "1:a:0",
                        "-c:v", "ffv1", "-level", "3", "-threads:v", "1", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-threads:a", "1",
@@ -117,18 +120,20 @@ def main():
         before, after = packets(directory / "software.mp4"), packets(directory / "remux.mkv")
         if before != after: raise RuntimeError("Remux packet payload changed")
         report["tests"]["remux_packets"] = {"status": "pass", "video_packets": len(before["video"]), "audio_packets": len(before["audio"])}
-        for name, mode in (("jsonl", "jsonl"), ("kv", "kv")):
-            raw = checked([ffmpeg, "-v", "error", "-nostdin", "-nostats", "-progress_format", mode, "-progress", "pipe:1", "-f", "lavfi", "-i", "color=size=32x32:rate=2:duration=1", "-threads", "1", "-f", "null", "-"])
+        for name, mode in ((("kv", None),) if args.system else (("jsonl", "jsonl"), ("kv", "kv"))):
+            selector = [] if mode is None else ["-progress_format", mode]
+            raw = checked([ffmpeg, "-v", "error", "-nostdin", "-nostats", *selector, "-progress", "pipe:1", "-f", "lavfi", "-i", "color=size=32x32:rate=2:duration=1", "-threads", "1", "-f", "null", "-"])
             if name == "jsonl":
                 rows = [json.loads(line) for line in raw.splitlines()]
                 if not rows or rows[-1].get("progress") != "end" or any(r.get("schema_version") != 1 for r in rows): raise RuntimeError("Invalid JSONL progress")
             elif "progress=end\n" not in raw:
                 raise RuntimeError("Legacy key/value progress changed")
             report["tests"]["native_progress_" + name] = {"status": "pass"}
-        code, _, error = capture([ffmpeg, "-v", "error", "-progress_format", "invalid", "-version"])
-        if code == 0 or "invalid" not in error.lower():
-            raise RuntimeError("Unknown native progress format was accepted")
-        report["tests"]["native_progress_invalid"] = {"status": "pass"}
+        if not args.system:
+            code, _, error = capture([ffmpeg, "-v", "error", "-progress_format", "invalid", "-version"])
+            if code == 0 or "invalid" not in error.lower():
+                raise RuntimeError("Unknown native progress format was accepted")
+            report["tests"]["native_progress_invalid"] = {"status": "pass"}
         env = os.environ.copy(); env.update(FFV2_FFMPEG=ffmpeg, FFV2_FFPROBE=ffprobe)
         requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "ffmpeg-v2-verifier", "version": "1"}}},
                     {"jsonrpc": "2.0", "method": "notifications/initialized"},
@@ -136,7 +141,7 @@ def main():
         process = subprocess.run([str(ROOT / "bin/ffv2"), "--state-dir", str(settings.state), "mcp"], input="\n".join(json.dumps(r) for r in requests) + "\n",
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, timeout=20)
         rows = [json.loads(line) for line in process.stdout.splitlines()]
-        if process.returncode or rows[-1]["result"].get("isError") or not rows[-1]["result"]["structuredContent"]["capabilities"]["native_jsonl_progress"]:
+        if process.returncode or rows[-1]["result"].get("isError") or not (args.system or rows[-1]["result"]["structuredContent"]["capabilities"]["native_jsonl_progress"]):
             raise RuntimeError("Native MCP capability integration failed")
         report["tests"]["mcp_native"] = {"status": "pass"}
         if (prefix / "bin/ffplay").is_file():

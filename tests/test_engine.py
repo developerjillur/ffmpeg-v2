@@ -112,3 +112,47 @@ class EngineTests(Workspace):
         with self.assertRaises(FFV2Error) as error:
             engine.selection()
         self.assertEqual(error.exception.code, "engine_changed")
+
+
+class SystemEngineTests(Workspace):
+    def setUp(self):
+        super().setUp()
+        active_patch = patch("ffv2.engine.ACTIVE", self.root / "active-engine.json")
+        active_patch.start()
+        self.addCleanup(active_patch.stop)
+        self.prefix = self.root / "prefix"
+        (self.prefix / "bin").mkdir(parents=True)
+        for name in ("ffmpeg", "ffprobe"):
+            path = self.prefix / "bin" / name
+            path.write_text("#!/bin/sh\necho 'ffmpeg version 9.0.2 Copyright'\n")
+            path.chmod(0o755)
+
+    def report(self, **changes):
+        files = {str(p): {"identity": fingerprint(p), "sha256": sha256_file(p), "load_paths": [str(p)]}
+                 for p in sorted((self.prefix / "bin").iterdir())}
+        value = {"status": "completed", "engine_kind": "system", "install_prefix": str(self.prefix),
+                 "binary_version": "9.0.2", "verified_files": files,
+                 "tests": {name: {"status": "pass"} for name in engine.SYSTEM_EXPECTED}}
+        value.update(changes)
+        path = self.root / "report.json"
+        write_json(path, value)
+        return path
+
+    def test_system_engine_needs_its_own_completed_verification(self):
+        closure = lambda programs: {str(Path(p)): {"identity": fingerprint(Path(p)), "sha256": sha256_file(Path(p)),
+                                                   "load_paths": [str(p)]} for p in programs}
+        with patch("ffv2.engine.library_closure", closure), patch("ffv2.engine._write_selection", lambda value: value):
+            for bad in ({"engine_kind": "native"}, {"binary_version": "8.1"}, {"status": "failed"},
+                        {"tests": {"fixture": {"status": "pass"}}}):
+                with self.assertRaises(FFV2Error):
+                    engine.activate_system(self.report(**bad), prefix=self.prefix)
+            value = engine.activate_system(self.report(), prefix=self.prefix)
+        self.assertEqual(value["kind"], "system")
+        self.assertEqual(set(value["binaries"]), {"ffmpeg", "ffprobe"})
+        self.assertEqual(value["selection_id"], digest({k: v for k, v in value.items() if k != "selection_id"}))
+
+    def test_system_release_requires_its_own_gate_set(self):
+        from ffv2.releases import REQUIRED, REQUIRED_SYSTEM, required_gates
+        self.assertEqual(required_gates({"kind": "system"}), REQUIRED_SYSTEM)
+        self.assertEqual(required_gates({}), REQUIRED)
+        self.assertIn("workflow_media", REQUIRED_SYSTEM)

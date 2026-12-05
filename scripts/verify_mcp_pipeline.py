@@ -26,6 +26,7 @@ def main():
     parser.add_argument("--prefix", required=True)
     parser.add_argument('--launcher', type=Path, default=ROOT/'bin/ffv2')
     parser.add_argument('--client-config', type=Path, help='Python 3.11+: existing ffmpeg-v2 entry দিয়ে fresh isolated connection')
+    parser.add_argument('--system', action='store_true', help='Packaged upstream engine: JSONL native progress is not required')
     args = parser.parse_args()
     prefix = Path(args.prefix).resolve()
     directory = Settings.load(use_active=False).ensure_state() / "verification" / (
@@ -118,7 +119,8 @@ def main():
                                                "protocol_version": initialized["protocolVersion"], "phase2_schema_fields":True, "phase3_schema_fields":True}
             doctor = call("ffv2_doctor", {})
             report["binary_version"] = doctor["capabilities"]["ffmpeg_version"]
-            if not doctor["capabilities"]["native_jsonl_progress"]:
+            report["engine_kind"] = "system" if args.system else "native"
+            if not (args.system or doctor["capabilities"]["native_jsonl_progress"]):
                 raise RuntimeError("MCP did not select native fork")
             call("ffv2_probe", {"path": str(source)})
             spec = {"operation": "audio", "input": str(source), "output": str(directory / "output.wav"), "priority": -10}

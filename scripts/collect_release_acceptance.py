@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from ffv2.config import PROJECT
 from ffv2.engine import selection
 from ffv2.io import sha256_file, write_json
-from ffv2.releases import REQUIRED, package_files
+from ffv2.releases import REQUIRED, REQUIRED_SYSTEM, package_files, required_gates
 
 
 def performance_check(report,files,active):
@@ -43,8 +43,8 @@ def performance_check(report,files,active):
 def main():
     os.nice(max(0,10-os.getpriority(os.PRIO_PROCESS,0)))
     parser = argparse.ArgumentParser()
-    for name in REQUIRED:
-        parser.add_argument('--' + name.replace('_', '-'), required=True, type=Path)
+    for name in dict.fromkeys(REQUIRED + REQUIRED_SYSTEM):
+        parser.add_argument('--' + name.replace('_', '-'), type=Path)
     parser.add_argument('--extra', action='append', default=[], type=Path)
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
@@ -52,11 +52,16 @@ def main():
         raise RuntimeError('Acceptance already exists; retain original evidence')
     files = package_files()
     active = selection(verify_hashes=True)
+    gates = required_gates(active)
+    missing = [name for name in gates if getattr(args, name) is None]
+    if missing:
+        raise RuntimeError('Missing gate evidence for this engine kind: ' + ', '.join(missing))
     value = {'schema_version': 1, 'status': 'running', 'maintainer': 'Jillur Rahman',
              'package_files': files, 'engine_manifest': str(PROJECT/'.runtime/active-engine.json'),
              'engine_selection_id': active['selection_id'], 'gates': {}, 'supplements': [],
              'created_at': time.time(), 'scope': 'Bounded local release acceptance; historical native/soak gates and fresh wrapper checks are identified by their original receipts.'}
-    for name in REQUIRED:
+    value['engine_kind'] = active.get('kind', 'native')
+    for name in gates:
         path = getattr(args, name).resolve(strict=True)
         report = json.loads(path.read_text())
         if report.get('status') != 'completed':
