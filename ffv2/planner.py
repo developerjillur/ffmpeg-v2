@@ -12,6 +12,9 @@ from .video_policy import video_policy
 
 SEEK_SAMPLES_MAX = 64
 SEEK_AUTO_INTERVAL = 5.0
+SEEK_LEAD_S = 0.5
+# Floating point in select can put a frame a hair below its own target; 0.1 ms never reaches the previous frame.
+SELECT_EPSILON_S = 0.0001
 
 SPEC_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["operation", "input", "output"],
@@ -273,7 +276,7 @@ def build_plan(value, settings, caps, *, restricted=False, allow_existing=False)
             seek_sampling = sampling == "seek" or sampling == "auto" and seek_allowed and interval >= SEEK_AUTO_INTERVAL
             if seek_sampling and tuning["decoder_threads"] + min(count, 8) - 1 + tuning["filter_threads"] + 1 > 14:
                 raise FFV2Error("thread_budget_exceeded", "Sparse decoder/filter/encoder thread budget সর্বোচ্চ 14।")
-            filters = (f"select='lt(selected_n,{count})*gte(t,{start + source_start:.12g}+selected_n*{interval:.12g})',"
+            filters = (f"select='lt(selected_n,{count})*gte(t,{start + source_start - SELECT_EPSILON_S:.12g}+selected_n*{interval:.12g})',"
                        + filters + f",tile={columns}x{rows}:nb_frames={count}")
             expected.update(sample_count=count, columns=columns, rows=rows, cell_width=width, cell_height=height,
                             sample_interval_seconds=interval, requested_seconds=start,
@@ -285,10 +288,15 @@ def build_plan(value, settings, caps, *, restricted=False, allow_existing=False)
                         argv += [*INPUT_LIMITS, "-threads", "1"]
                         if request.get("decode") == "videotoolbox":
                             argv += ["-hwaccel", "videotoolbox", "-hwaccel_output_format", "videotoolbox_vld"]
-                        # -copyts keeps source timestamps, so a target is source_start + offset (the receipt compares PTS - source_start).
-                        argv += ["-ss", format(source_start + start + index * interval, ".12g"), "-err_detect", "explode", "-i", str(source)]
+                        # -copyts keeps source timestamps, so a target is source_start + offset (the receipt compares
+                        # PTS - source_start). The seek starts SEEK_LEAD_S early: in an open GOP the pictures shown just
+                        # before a keyframe need the previous GOP, and a seek straight to the target drops them.
+                        argv += ["-ss", format(max(0.0, source_start + start + index * interval - SEEK_LEAD_S), ".12g"),
+                                 "-err_detect", "explode", "-i", str(source)]
                     download = ",".join(decode_filters) + "," if decode_filters else ""
-                    graph.append(f"[{index}:{video['index']}]" + download + f"trim=end_frame=1,scale={width}:{height},setsar=1,"
+                    target = source_start + start + index * interval - SELECT_EPSILON_S
+                    graph.append(f"[{index}:{video['index']}]" + download + f"select='gte(t,{target:.12g})',trim=end_frame=1,"
+                                 f"scale={width}:{height},setsar=1,"
                                  f"showinfo@ffv2_sample_{index},setpts=PTS-STARTPTS[s{index}]")
                 layout = "|".join(f"{i % columns * width}_{i // columns * height}" for i in range(count))
                 graph.append("".join(f"[s{i}]" for i in range(count)) + f"xstack=inputs={count}:layout={layout}:fill=black[sheet]")

@@ -61,6 +61,11 @@ class VideoPolicyTests(Workspace):
         sixteen = self.plan(operation="contact_sheet", output=str(self.root/"sixteen.jpg"), count=16)
         self.assertEqual(sixteen["expected"]["sampling_method"], "seek")
         self.assertEqual(sixteen["argv"].count("-i"), 16)
+        # Each extra seek starts half a second early (open-GOP leading pictures) and selects its own exact target.
+        seeks = [float(sixteen["argv"][i + 1]) for i, v in enumerate(sixteen["argv"]) if v == "-ss"][1:]
+        self.assertAlmostEqual(seeks[0], 600 / 16 - 0.5, places=6)
+        graph = sixteen["argv"][sixteen["argv"].index("-filter_complex") + 1]
+        self.assertIn("[1:0]select='gte(t,%.12g)',trim=end_frame=1" % (600 / 16 - 0.0001), graph)
         self.metadata["duration_seconds"] = 60
         dense = self.plan(operation="contact_sheet", output=str(self.root/"dense.jpg"), count=16)
         self.assertEqual(dense["expected"]["sampling_method"], "single_pass")
